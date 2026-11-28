@@ -1,6 +1,6 @@
 """GMicConvert - simple GUI for convert.py.
 
-Converts Yeti X Blue VO!CE presets to Yeti 2 presets, and can either save the
+Converts Yeti X Blue VO!CE presets for other mics (see convert.TARGETS), and can either save the
 result as a new settings.db file or install it straight into G HUB (with an
 automatic backup and a Restore button).
 
@@ -74,13 +74,15 @@ def guarded(fn):
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("GMicConvert - Yeti X to Yeti 2 presets")
+        self.title("GMicConvert - convert Yeti X Blue VO!CE presets")
         self.geometry("900x640")
         self.minsize(720, 480)
         self.entries = []
         self.src = tk.StringVar(value=LIVE_DB)
         self.tgt = tk.StringVar(value=LIVE_DB)
         self.keep_auto = tk.BooleanVar(value=False)
+        self.labels = {t.label: t for t in cv.TARGETS.values()}
+        self.mic_label = tk.StringVar(value=cv.TARGETS[cv.DEFAULT_TARGET].label)
         self.status = tk.StringVar()
         self._build()
         self.poll_ghub()
@@ -92,7 +94,10 @@ class App(tk.Tk):
         top = ttk.Frame(self)
         top.pack(fill="x", **pad)
         self._path_row(top, 0, "Yeti X presets from:", self.src, [("settings.db / .json", "*.db *.json"), ("All", "*.*")])
-        self._path_row(top, 1, "Yeti 2 G HUB data:", self.tgt, [("settings.db", "*.db"), ("All", "*.*")])
+        self._path_row(top, 1, "Target mic G HUB data:", self.tgt, [("settings.db", "*.db"), ("All", "*.*")])
+        ttk.Label(top, text="Convert to:").grid(row=2, column=0, sticky="w")
+        ttk.Combobox(top, textvariable=self.mic_label, values=sorted(self.labels), state="readonly",
+                     width=24).grid(row=2, column=1, sticky="w", padx=4, pady=(4, 0))
         top.columnconfigure(1, weight=1)
 
         mid = ttk.Panedwindow(self, orient="horizontal")
@@ -102,7 +107,7 @@ class App(tk.Tk):
         self.listbox = tk.Listbox(left, selectmode="extended", exportselection=False, height=12)
         self.listbox.pack(fill="both", expand=True, padx=4, pady=4)
         ttk.Button(left, text="Reload presets", command=self.load_presets).pack(fill="x", padx=4)
-        ttk.Checkbutton(left, text="Keep Yeti 2 auto gain on", variable=self.keep_auto).pack(anchor="w", padx=4, pady=4)
+        ttk.Checkbutton(left, text="Keep target mic's auto gain on", variable=self.keep_auto).pack(anchor="w", padx=4, pady=4)
         ttk.Button(left, text="Preview conversion", command=self.preview).pack(fill="x", padx=4, pady=(0, 4))
         mid.add(left, weight=1)
 
@@ -188,6 +193,9 @@ class App(tk.Tk):
         self.show(f"Found {len(self.entries)} Yeti X preset(s) in:\n{src}\n\n"
                   "Select presets on the left, then Preview, Save, or Install.")
 
+    def mic(self):
+        return self.labels[self.mic_label.get()]
+
     def selected(self):
         idx = self.listbox.curselection()
         if not idx:
@@ -197,7 +205,8 @@ class App(tk.Tk):
 
     def build(self, target_db):
         cfg = cv.read_config(target_db)
-        results = cv.convert_into(cfg, self.selected(), self.keep_auto.get())
+        mic = self.mic()
+        results = cv.convert_into(cfg, self.selected(), self.keep_auto.get(), mic)
         lines, added = [], []
         for card, new, rep, skip in results:
             if skip:
@@ -205,8 +214,8 @@ class App(tk.Tk):
             else:
                 added.append(new)
                 lines.append(f"== {card['name']!r} -> {new['name']!r}\n{rep.text()}\n")
-        lines.append("Legend: set = copied, APPROX = approximated, DROPPED = no Yeti 2 equivalent.\n"
-                     "'assumed same units' = the Yeti 2 UI does not show this control; check by ear.")
+        lines.append(f"Legend: set = copied, APPROX = approximated, DROPPED = no {mic.label} equivalent.\n"
+                     f"'assumed same units' = G HUB does not show this control for the {mic.label}; check by ear.")
         return cfg, added, "\n".join(lines)
 
     @guarded
@@ -243,7 +252,7 @@ class App(tk.Tk):
     def install(self):
         if not same_path(self.tgt.get(), LIVE_DB):
             if not messagebox.askyesno("GMicConvert", "Install uses G HUB's own data as the base.\n"
-                                       "Switch 'Yeti 2 G HUB data' to G HUB and continue?"):
+                                       "Switch 'Target mic G HUB data' to G HUB and continue?"):
                 return
             self.tgt.set(LIVE_DB)
         if not os.path.exists(LIVE_DB):
@@ -277,7 +286,7 @@ class App(tk.Tk):
             raise SystemExit("Install verification failed - the backup was put back.")
         self.show(f"Installed {len(added)} preset(s) into G HUB.\nBackup: {backup}\n\n{text}")
         if messagebox.askyesno("Installed", "Presets installed. Open G HUB now?\n\n"
-                               "Look for them under your Yeti 2's presets.\n"
+                               f"Look for them under your {self.mic().label}'s presets.\n"
                                "If anything looks wrong, close G HUB and use 'Restore a backup...'."):
             self.open_ghub()
 

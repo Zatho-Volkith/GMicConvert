@@ -132,6 +132,28 @@ class ConvertTests(unittest.TestCase):
         self.assertEqual(run(self.src, self.tgt, out).returncode, 0)
         self.assertNotEqual(run(self.src, self.tgt, out).returncode, 0)  # exists now
 
+    def test_registry_with_another_mic(self):
+        """A new TargetMic works end to end without touching the generic code."""
+        seen = []
+        fake = cv.TargetMic("fake", "Fake Mic", "MICROPHONE.fake", " (Fake)",
+                            lambda s, new, rep, keep: seen.append(s) or rep.set("x", 1))
+        template = dict(self.factory, deviceSignature="MICROPHONE.fake")
+        cfg = {"cards": {"cards": [template]}}
+        results = cv.convert_into(cfg, cv.dedupe(cv.load_source_cards(self.src)), mic=fake)
+        new = results[0][1]
+        self.assertEqual((new["name"], new["deviceSignature"]), ("Sample Warm Voice (Fake)", "MICROPHONE.fake"))
+        self.assertEqual(seen, [self.sample["blueVoice2Settings"]["settings"]])
+        with self.assertRaises(SystemExit) as e:
+            cv.find_template({"cards": {"cards": [self.factory]}}, fake)
+        self.assertIn("Fake Mic", str(e.exception.code))
+
+    def test_every_target_is_well_formed(self):
+        for key, t in cv.TARGETS.items():
+            self.assertEqual(key, t.key)
+            self.assertTrue(t.device_signature.startswith("MICROPHONE."), key)
+            self.assertTrue(callable(t.mapper), key)
+        self.assertIn(cv.DEFAULT_TARGET, cv.TARGETS)
+
     def test_cli_refuses_live_folder(self):
         fake_local = os.path.join(self.tmp, "local")
         os.makedirs(os.path.join(fake_local, "LGHUB"))

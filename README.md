@@ -6,6 +6,14 @@ G HUB stores Yeti X presets (`BLUE_VOICE_2_SETTINGS`) and Yeti 2 presets (`MICRO
 
 > Unofficial tool, not affiliated with or endorsed by Logitech. It edits G HUB's settings file, so read **Safety** first.
 
+## Supported mics
+
+| Convert from | Convert to |
+|---|---|
+| Yeti X (Blue VO!CE presets) | Yeti 2 |
+
+Want another mic? See [CONTRIBUTING.md](CONTRIBUTING.md). Adding one means writing a single mapping function.
+
 ## Requirements
 
 - Windows with Logitech G HUB installed, and a Yeti 2 that has been connected at least once. G HUB creates the Yeti 2 factory preset that GMicConvert uses as a template.
@@ -16,7 +24,7 @@ G HUB stores Yeti X presets (`BLUE_VOICE_2_SETTINGS`) and Yeti 2 presets (`MICRO
 1. Download or clone this repo.
 2. Double-click **`GMicConvert.bat`** or `gmicconvert_gui.py`. Either way the window opens without a terminal window left behind. You can also run `python gmicconvert_gui.py` from a terminal.
 3. Your Yeti X presets are listed on the left. By default they're read from G HUB's own data.
-4. Select the presets you want and click **Preview conversion** to see exactly what will change. Preview writes nothing.
+4. Pick your mic under **Convert to**. Select the presets you want and click **Preview conversion** to see exactly what will change. Preview writes nothing.
 5. Close G HUB **completely**, including the tray icon (right-click it, then **Quit**). The status bar shows when it's closed.
 6. Click **Install into G HUB**. GMicConvert backs up your current settings first, then adds the presets.
 7. Click **Open G HUB**. The new presets are under your Yeti 2, named `<original name> (Yeti 2)`.
@@ -47,7 +55,7 @@ The status bar then shows `[TEST FOLDER]`.
 python convert.py --list "%LOCALAPPDATA%\LGHUB\settings.db"
 
 :: write a NEW settings.db with converted presets (never overwrites; refuses to write inside the live G HUB folder)
-python convert.py SOURCE.db TARGET.db OUT.db [--name "Preset name" ...] [--keep-auto-gain]
+python convert.py SOURCE.db TARGET.db OUT.db [--to yeti2] [--name "Preset name" ...] [--keep-auto-gain]
 ```
 
 - `SOURCE` is a settings.db or a `.json` file holding Yeti X presets. The JSON can be a single card, a list of cards, or a bare `blueVoice2Settings` object.
@@ -85,4 +93,4 @@ The tests run on a synthetic settings.db built from `tests/fixtures/`, which hol
 
 ## License
 
-[MIT](LICENSE)
+[GPL-3.0](LICENSE). You're free to use, share and modify GMicConvert. If you distribute a modified version, it must also be open source under the GPL. Contributions are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).

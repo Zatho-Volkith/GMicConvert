@@ -1,5 +1,6 @@
 """Convert Yeti X Blue VO!CE presets (BLUE_VOICE_2_SETTINGS cards) into
-Yeti 2 presets (MICROPHONE_PRESET cards) inside a COPY of G HUB's settings.db.
+presets for other mics (MICROPHONE_PRESET cards) inside a COPY of G HUB's
+settings.db. Supported target mics are listed in TARGETS near the bottom.
 
 Safety:
   * Inputs are opened read-only (sqlite immutable mode).
@@ -8,11 +9,12 @@ Safety:
 
 Usage:
   python convert.py --list SOURCE
-  python convert.py SOURCE TARGET OUT [--name NAME ...] [--keep-auto-gain]
+  python convert.py SOURCE TARGET OUT [--to MIC] [--name NAME ...] [--keep-auto-gain]
 
   SOURCE  settings.db (or a .json card / list of cards) holding Yeti X presets
-  TARGET  settings.db copy from the Yeti 2 machine (used as the base + template)
+  TARGET  settings.db copy from the target mic's machine (used as the base + template)
   OUT     path for the new settings.db to create (must not exist)
+  MIC     target mic key (default: yeti2); see --help for the list
 """
 import argparse
 import copy
@@ -22,9 +24,13 @@ import shutil
 import sqlite3
 import sys
 import uuid
+from dataclasses import dataclass
+from typing import Callable
 
+FACTORY_NAME = "DEFAULT_NAME_MICROPHONE_PRESET"  # name G HUB gives each mic's read-only factory preset
+
+# Yeti 2 specifics (used by map_to_yeti2 / the "yeti2" entry in TARGETS)
 YETI2_SIG = "MICROPHONE.yeti_2"
-FACTORY_NAME = "DEFAULT_NAME_MICROPHONE_PRESET"
 NAME_SUFFIX = " (Yeti 2)"
 EQ_GAIN_LIMIT = 12.0  # +12 dB observed as the G HUB slider max; -12 assumed symmetric
 
@@ -170,15 +176,8 @@ def map_eq(src_eq, eq, rep):
     eq["activeSettingIndex"] = idx
 
 
-def convert(card, template, keep_auto_gain):
-    rep = Report()
-    s = card["blueVoice2Settings"]["settings"]
-    new = copy.deepcopy(template)
-    new.pop("readOnly", None)
-    new["id"] = str(uuid.uuid4())
-    new["name"] = card["name"] + NAME_SUFFIX
-    new["category"] = "custom"
-    new["deviceSignature"] = YETI2_SIG
+def map_to_yeti2(s, new, rep, keep_auto_gain):
+    """Fill a copy of the Yeti 2 factory preset (`new`) from Blue VO!CE settings `s`."""
     mp = new["microphonePreset"]
     lv = mp["logivoice"]
 
@@ -249,29 +248,65 @@ def convert(card, template, keep_auto_gain):
         del mp["autoGain"]
         rep.set("autoGain", "off", "source uses manual input gain")
     rep.set("polarPattern", mp["polarPattern"]["activePattern"], "template default (Yeti X has no equivalent)")
+
+
+# ------------------------------------------------------------- target mics
+@dataclass(frozen=True)
+class TargetMic:
+    """One mic GMicConvert can convert presets *to*. See CONTRIBUTING.md."""
+    key: str               # short id for the command line (--to)
+    label: str             # human name, shown in the GUI and messages
+    device_signature: str  # deviceSignature on the mic's MICROPHONE_PRESET cards
+    name_suffix: str       # appended to converted preset names
+    mapper: Callable       # mapper(bv2_settings, new_card, report, keep_auto_gain) fills new_card in place
+    factory_name: str = FACTORY_NAME  # read-only factory preset used as the template
+
+
+TARGETS = {t.key: t for t in [
+    TargetMic("yeti2", "Yeti 2", YETI2_SIG, NAME_SUFFIX, map_to_yeti2),
+]}
+DEFAULT_TARGET = "yeti2"
+
+
+def get_target(mic):
+    return mic if isinstance(mic, TargetMic) else TARGETS[mic or DEFAULT_TARGET]
+
+
+def convert(card, template, keep_auto_gain=False, mic=None):
+    """Build a new preset card for `mic` from Blue VO!CE `card`, starting from `template`."""
+    mic = get_target(mic)
+    rep = Report()
+    new = copy.deepcopy(template)
+    new.pop("readOnly", None)
+    new["id"] = str(uuid.uuid4())
+    new["name"] = card["name"] + mic.name_suffix
+    new["category"] = "custom"
+    new["deviceSignature"] = mic.device_signature
+    mic.mapper(card["blueVoice2Settings"]["settings"], new, rep, keep_auto_gain)
     return new, rep
 
 
 # --------------------------------------------------------------------- main
-def find_template(cfg):
-    cards = cfg["cards"]["cards"]
-    for c in cards:
-        if (c.get("attribute") == "MICROPHONE_PRESET" and c.get("deviceSignature") == YETI2_SIG
-                and c.get("name") == FACTORY_NAME):
+def find_template(cfg, mic=None):
+    mic = get_target(mic)
+    for c in cfg["cards"]["cards"]:
+        if (c.get("attribute") == "MICROPHONE_PRESET" and c.get("deviceSignature") == mic.device_signature
+                and c.get("name") == mic.factory_name):
             return c
-    sys.exit("TARGET has no factory Yeti 2 preset (DEFAULT_NAME_MICROPHONE_PRESET); "
-             "is this a settings.db from a machine with the Yeti 2 connected?")
+    sys.exit(f"TARGET has no factory {mic.label} preset ({mic.factory_name}); "
+             f"is this a settings.db from a machine with the {mic.label} connected?")
 
 
-def convert_into(cfg, entries, keep_auto_gain=False):
+def convert_into(cfg, entries, keep_auto_gain=False, mic=None):
     """Append converted cards to cfg (in memory). Returns a list of
     (source_card, new_card_or_None, Report_or_None, skip_reason_or_None)."""
-    template = find_template(cfg)
+    mic = get_target(mic)
+    template = find_template(cfg, mic)
     existing = {c["name"] for c in cfg["cards"]["cards"]}
     results = []
     for e in entries:
         card = e["card"]
-        new, rep = convert(card, template, keep_auto_gain)
+        new, rep = convert(card, template, keep_auto_gain, mic)
         if new["name"] in existing:
             results.append((card, None, None, f"already has a preset named {new['name']!r}"))
             continue
@@ -306,7 +341,9 @@ def main():
     ap.add_argument("out", nargs="?")
     ap.add_argument("--list", action="store_true", help="list Yeti X presets in SOURCE and exit")
     ap.add_argument("--name", action="append", help="only convert presets with this exact name (repeatable)")
-    ap.add_argument("--keep-auto-gain", action="store_true", help="leave Yeti 2 auto gain as the template has it")
+    ap.add_argument("--to", choices=sorted(TARGETS), default=DEFAULT_TARGET,
+                    help="target mic: " + ", ".join(f"{k} = {t.label}" for k, t in sorted(TARGETS.items())))
+    ap.add_argument("--keep-auto-gain", action="store_true", help="leave the target mic's auto gain as the template has it")
     a = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
 
@@ -331,7 +368,7 @@ def main():
 
     cfg = read_config(a.target)
     added = []
-    for card, new, rep, skip in convert_into(cfg, entries, a.keep_auto_gain):
+    for card, new, rep, skip in convert_into(cfg, entries, a.keep_auto_gain, a.to):
         if skip:
             print(f"SKIP {card['name']!r}: TARGET {skip}")
             continue
