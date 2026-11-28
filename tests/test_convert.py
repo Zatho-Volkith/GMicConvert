@@ -138,6 +138,14 @@ class ConvertTests(unittest.TestCase):
                     self.assertTrue(lo <= v <= hi, f"{mod}.{key}={v} outside {lo}..{hi}")
                     self.assertEqual(cv.fit(v, lo, hi, step), v)
 
+    def test_ghub_data_dir_per_os(self):
+        win = cv.ghub_data_dir("win32", {"LOCALAPPDATA": r"C:\Users\x\AppData\Local"})
+        self.assertEqual(win, os.path.join(r"C:\Users\x\AppData\Local", "LGHUB"))
+        self.assertIsNone(cv.ghub_data_dir("win32", {}))
+        mac = cv.ghub_data_dir("darwin", {"HOME": "/Users/x"})
+        self.assertEqual(mac, os.path.join("/Users/x", "Library", "Application Support", "lghub"))
+        self.assertIsNone(cv.ghub_data_dir("linux", {"HOME": "/home/x"}))
+
     def test_dedupe(self):
         entries = cv.dedupe(cv.load_source_cards(self.src))
         self.assertEqual(len(entries), 1)

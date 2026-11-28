@@ -16,16 +16,24 @@ Want another mic? See [CONTRIBUTING.md](CONTRIBUTING.md). Adding one means writi
 
 ## Requirements
 
-- Windows with Logitech G HUB installed, and a Yeti 2 that has been connected at least once. G HUB creates the Yeti 2 factory preset that GMicConvert uses as a template.
-- Python 3.9 or newer from [python.org](https://www.python.org/downloads/). Tkinter comes with the installer. There are no other dependencies.
+- **Windows or macOS** with Logitech G HUB installed, and a Yeti 2 that has been connected at least once. G HUB creates the Yeti 2 factory preset that GMicConvert uses as a template. On **Linux** you can convert presets from a `settings.db` copied from such a PC; see [Using your presets on Linux](#using-your-presets-on-linux).
+- Python 3.9 or newer with tkinter. There are no other dependencies.
+  - Windows and macOS: the installer from [python.org](https://www.python.org/downloads/) includes tkinter. With Homebrew on macOS, also run `brew install python-tk`.
+  - Linux: `sudo dnf install python3-tkinter` (Fedora), `sudo apt install python3-tk` (Debian/Ubuntu) or `sudo pacman -S tk` (Arch). On immutable distros such as Bazzite or Silverblue, run it inside a distrobox or toolbox.
+
+> **macOS support is new and not yet tested on a Mac.** G HUB's data folder there is assumed to be `~/Library/Application Support/lghub`. Please open an issue if yours is somewhere else.
 
 ## Quick start (GUI)
 
 1. Download or clone this repo.
-2. Double-click **`GMicConvert.bat`** or `gmicconvert_gui.py`. Either way the window opens without a terminal window left behind. You can also run `python gmicconvert_gui.py` from a terminal.
+2. Start the app:
+   - **Windows:** double-click **`GMicConvert.bat`** or `gmicconvert_gui.py`. No terminal window is left behind.
+   - **macOS:** double-click **`GMicConvert.command`**. The first time, you may need to right-click it and choose **Open**.
+   - **Linux:** run `./gmicconvert.sh`.
+   - Anywhere: `python3 gmicconvert_gui.py`.
 3. Your Yeti X presets are listed on the left. By default they're read from G HUB's own data.
 4. Pick your mic under **Convert to**. Select the presets you want and click **Preview conversion** to see exactly what will change. Preview writes nothing.
-5. Close G HUB **completely**, including the tray icon (right-click it, then **Quit**). The status bar shows when it's closed.
+5. Close G HUB **completely**, including the tray icon (Windows: right-click it, then **Quit**; macOS: menu-bar icon, then **Quit**). The status bar shows when it's closed.
 6. Click **Install into G HUB**. GMicConvert backs up your current settings first, then adds the presets.
 7. Click **Open G HUB**. The new presets are under your Yeti 2, named `<original name> (Yeti 2)`.
 
@@ -39,7 +47,9 @@ G HUB doesn't run on Linux, but **the Yeti 2 stores the active preset on the mic
 2. In G HUB, select the preset you want for your Yeti 2.
 3. Unplug the mic and plug it into your Linux machine. It keeps that preset's sound.
 
-You still need a Windows machine whenever you want to change presets. A Windows virtual machine with the mic passed through over USB might also work, but that's untested. Native Linux support would need a tool that talks to the mic directly. That's being explored, and help is welcome; see the [issue tracker](https://github.com/Zatho-Volkith/GMicConvert/issues).
+The GUI also runs on Linux. G HUB doesn't exist there, so **Install into G HUB** is turned off, but you can still convert: copy `settings.db` from a Windows PC, open it in GMicConvert as both the source and the target, and use **Save as new file**. Then copy the result back to the Windows PC.
+
+You still need a Windows machine whenever you want to change presets. A Windows virtual machine with the mic passed through over USB might also work, but that's untested. Sending presets straight to the mic from Linux is being worked on: the mic's USB control protocol has been mostly decoded. Help is welcome; see the [issue tracker](https://github.com/Zatho-Volkith/GMicConvert/issues).
 
 ## Safety
 
@@ -49,12 +59,14 @@ You still need a Windows machine whenever you want to change presets. A Windows 
 - **Verified writes.** Each write is checked with SQLite's integrity check and re-read. If an install doesn't verify, the backup is put back.
 - **Save as new file.** If you'd rather not touch G HUB at all, this writes a converted copy somewhere else, and you can swap it in by hand.
 
-G HUB keeps its data in `%LOCALAPPDATA%\LGHUB\settings.db`. To try everything on a copy first, put a copy of that folder somewhere and point the app at it:
+G HUB keeps its data in `%LOCALAPPDATA%\LGHUB\settings.db` on Windows, and presumably in `~/Library/Application Support/lghub/settings.db` on macOS. To try everything on a copy first, put a copy of that folder somewhere and point the app at it:
 
 ```bat
 set GMIC_LGHUB_DIR=C:\path\to\copy\of\LGHUB
 python gmicconvert_gui.py
 ```
+
+On macOS: `GMIC_LGHUB_DIR=~/path/to/copy python3 gmicconvert_gui.py`.
 
 The status bar then shows `[TEST FOLDER]`.
 
@@ -92,7 +104,7 @@ python convert.py SOURCE.db TARGET.db OUT.db [--to yeti2] [--name "Preset name" 
 
 - The Yeti 2 screen in G HUB doesn't show advanced controls for attack, release, hold, ratio, width, limiter boost or EQ Q. Their values are copied over **assuming the same units** as the Yeti X; these show up as "assumed" in the report. They haven't been checked by ear or measured yet, so listen before you rely on them, and please report what you find.
 - AI noise reduction level HIGH is never written, because it hasn't been confirmed to exist.
-- Tested with G HUB 2026.7. A future G HUB update could change the format.
+- Tested with G HUB 2026.7 on Windows. A future G HUB update could change the format.
 - If G HUB cloud sync is on, it might replace local changes. Please open an issue if you see that happen.
 
 ## Development
@@ -100,6 +112,8 @@ python convert.py SOURCE.db TARGET.db OUT.db [--to yeti2] [--name "Preset name" 
 ```bat
 python -m unittest -v
 ```
+
+The GUI helper tests are skipped automatically if tkinter isn't installed.
 
 The tests run on a synthetic settings.db built from `tests/fixtures/`, which holds the Yeti 2 factory preset and a made-up Yeti X preset. Real G HUB data isn't needed, and it should **never be committed**, because `settings.db` contains device serial numbers and your whole configuration. `.gitignore` excludes `*.db`, `LGHUB*/`, `backups/` and `out/`.
 

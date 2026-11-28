@@ -21,14 +21,47 @@ import convert as cv  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BACKUP_DIR = os.path.join(HERE, "backups")
+WINDOWS = sys.platform.startswith("win")
+MACOS = sys.platform == "darwin"
 # GMIC_LGHUB_DIR lets you point the app at a test folder instead of the real G HUB data.
-LGHUB_DIR = os.environ.get("GMIC_LGHUB_DIR") or os.path.join(os.environ.get("LOCALAPPDATA", ""), "LGHUB")
-LIVE_DB = os.path.join(LGHUB_DIR, "settings.db")
+LGHUB_DIR = os.environ.get("GMIC_LGHUB_DIR") or cv.ghub_data_dir()
+HAS_GHUB = bool(LGHUB_DIR)  # False on Linux: G HUB doesn't exist there
+LIVE_DB = os.path.join(LGHUB_DIR, "settings.db") if HAS_GHUB else ""
 GHUB_EXE = os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"), "LGHUB", "lghub.exe")
+GHUB_MAC_APP = "lghub"  # name of the app in /Applications (not yet verified on a Mac)
 # Processes that can hold/write settings.db. lghub_updater is a background
 # service that does not touch it, so it is ignored.
-GHUB_PROCS = {"lghub.exe", "lghub_agent.exe", "lghub_gl.exe",
-              "lghub_software_manager.exe", "lghub_system_tray.exe"}
+GHUB_PROCS = {"lghub", "lghub_agent", "lghub_gl", "lghub_software_manager", "lghub_system_tray"}
+
+
+def proc_names_windows():
+    out = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True,
+                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+    return {line.split('","')[0].strip('"') for line in out.splitlines() if line}
+
+
+def proc_names_posix():
+    out = subprocess.run(["ps", "-axo", "comm="], capture_output=True, text=True).stdout
+    return {os.path.basename(line.strip()) for line in out.splitlines() if line.strip()}
+
+
+def ghub_procs(names):
+    """The G HUB processes among `names` (Windows .exe names or macOS process names)."""
+    found = set()
+    for n in names:
+        base = n.lower()
+        base = base[:-4] if base.endswith(".exe") else base
+        if base in GHUB_PROCS:
+            found.add(n)
+    return sorted(found)
+
+
+def open_path(path):
+    """Open a file or folder with the OS's default handler."""
+    if WINDOWS:
+        os.startfile(path)
+    else:
+        subprocess.Popen(["open" if MACOS else "xdg-open", path])
 
 
 def same_path(a, b):
@@ -44,13 +77,12 @@ def sha256(path):
 
 
 def ghub_running():
+    if not HAS_GHUB or not (WINDOWS or MACOS):
+        return []
     try:
-        out = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True,
-                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+        return ghub_procs(proc_names_windows() if WINDOWS else proc_names_posix())
     except OSError:
         return []
-    names = {line.split('","')[0].strip('"').lower() for line in out.splitlines() if line}
-    return sorted(names & GHUB_PROCS)
 
 
 class Cancelled(Exception):
@@ -112,7 +144,7 @@ class App(tk.Tk):
         mid.add(left, weight=1)
 
         right = ttk.Labelframe(mid, text="Conversion report")
-        self.report = tk.Text(right, wrap="none", font=("Consolas", 9))
+        self.report = tk.Text(right, wrap="none", font="TkFixedFont")
         ys = ttk.Scrollbar(right, orient="vertical", command=self.report.yview)
         xs = ttk.Scrollbar(right, orient="horizontal", command=self.report.xview)
         self.report.configure(yscrollcommand=ys.set, xscrollcommand=xs.set)
@@ -124,10 +156,11 @@ class App(tk.Tk):
         bottom = ttk.Frame(self)
         bottom.pack(fill="x", **pad)
         ttk.Button(bottom, text="Save as new file...", command=self.save_as).pack(side="left")
-        self.install_btn = ttk.Button(bottom, text="Install into G HUB", command=self.install)
+        ghub_only = {} if HAS_GHUB else {"state": "disabled"}
+        self.install_btn = ttk.Button(bottom, text="Install into G HUB", command=self.install, **ghub_only)
         self.install_btn.pack(side="left", padx=6)
-        ttk.Button(bottom, text="Restore a backup...", command=self.restore).pack(side="left")
-        ttk.Button(bottom, text="Open G HUB", command=self.open_ghub).pack(side="right")
+        ttk.Button(bottom, text="Restore a backup...", command=self.restore, **ghub_only).pack(side="left")
+        ttk.Button(bottom, text="Open G HUB", command=self.open_ghub, **ghub_only).pack(side="right")
         ttk.Button(bottom, text="Open backups folder", command=self.open_backups).pack(side="right", padx=6)
 
         ttk.Label(self, textvariable=self.status, relief="sunken", anchor="w").pack(fill="x", side="bottom")
@@ -137,14 +170,16 @@ class App(tk.Tk):
         ttk.Entry(parent, textvariable=var).grid(row=row, column=1, sticky="ew", padx=4)
 
         def browse():
-            p = filedialog.askopenfilename(filetypes=types, initialdir=os.path.dirname(var.get()) or HERE)
+            p = filedialog.askopenfilename(filetypes=types,
+                                           initialdir=os.path.dirname(var.get()) or os.path.expanduser("~"))
             if p:
                 var.set(os.path.normpath(p))
                 if var is self.src:
                     self.load_presets()
         ttk.Button(parent, text="Browse...", command=browse).grid(row=row, column=2)
-        ttk.Button(parent, text="Use G HUB", command=lambda: (var.set(LIVE_DB),
-                   self.load_presets() if var is self.src else None)).grid(row=row, column=3, padx=(4, 0))
+        if HAS_GHUB:
+            ttk.Button(parent, text="Use G HUB", command=lambda: (var.set(LIVE_DB),
+                       self.load_presets() if var is self.src else None)).grid(row=row, column=3, padx=(4, 0))
 
     def show(self, text):
         self.report.delete("1.0", "end")
@@ -152,10 +187,15 @@ class App(tk.Tk):
 
     # --------------------------------------------------------- g hub state
     def poll_ghub(self):
+        if not HAS_GHUB:
+            self.status.set("G HUB doesn't run on this OS. Browse to a settings.db (or .json) copied from a "
+                            "Windows or Mac PC, convert, then 'Save as new file'.")
+            return
         running = ghub_running()
         where = "G HUB data: " + LGHUB_DIR + ("  [TEST FOLDER]" if os.environ.get("GMIC_LGHUB_DIR") else "")
         if running:
-            self.status.set(f"G HUB is RUNNING ({', '.join(running)}) - close it fully (tray icon too) to install.   {where}")
+            quit_hint = "menu-bar icon > Quit" if MACOS else "tray icon too"
+            self.status.set(f"G HUB is RUNNING ({', '.join(running)}) - close it fully ({quit_hint}) to install.   {where}")
         else:
             self.status.set(f"G HUB is closed - ready to install.   {where}")
         self.after(2000, self.poll_ghub)
@@ -165,7 +205,8 @@ class App(tk.Tk):
         if running:
             messagebox.showwarning("G HUB is running",
                                    f"Close G HUB completely before you {action} "
-                                   f"(right-click the tray icon > Quit).\n\nStill running: {', '.join(running)}")
+                                   f"({'menu-bar icon' if MACOS else 'right-click the tray icon'} > Quit)."
+                                   f"\n\nStill running: {', '.join(running)}")
             raise Cancelled
 
     # ------------------------------------------------------------- actions
@@ -204,6 +245,15 @@ class App(tk.Tk):
         return [self.entries[i] for i in idx]
 
     def build(self, target_db):
+        if not target_db:
+            if self.src.get().lower().endswith(".db"):
+                target_db = self.src.get()  # one settings.db copied from another PC can be both
+                self.tgt.set(target_db)
+            else:
+                raise SystemExit("Pick the target mic's settings.db (copied from the PC where G HUB "
+                                 "knows the mic) under 'Target mic G HUB data'.")
+        if not os.path.exists(target_db):
+            raise SystemExit(f"File not found:\n{target_db}")
         cfg = cv.read_config(target_db)
         mic = self.mic()
         results = cv.convert_into(cfg, self.selected(), self.keep_auto.get(), mic)
@@ -225,8 +275,8 @@ class App(tk.Tk):
 
     @guarded
     def save_as(self):
-        tgt = self.tgt.get()
-        cfg, added, text = self.build(tgt)
+        cfg, added, text = self.build(self.tgt.get())
+        tgt = self.tgt.get()  # build() may have filled it in
         if not added:
             self.show("Nothing to write.\n\n" + text)
             return
@@ -237,7 +287,8 @@ class App(tk.Tk):
             return
         out = os.path.normpath(out)
         out_real = os.path.normcase(os.path.realpath(out))
-        for protected in filter(None, (cv.live_lghub_dir(), os.path.normcase(os.path.realpath(LGHUB_DIR)))):
+        mine = os.path.normcase(os.path.realpath(LGHUB_DIR)) if HAS_GHUB else None
+        for protected in filter(None, (cv.live_lghub_dir(), mine)):
             if out_real == protected or out_real.startswith(protected + os.sep):
                 raise SystemExit("Save somewhere outside G HUB's folder - use 'Install into G HUB' to install.")
         if same_path(out, tgt) or same_path(out, self.src.get()):
@@ -250,6 +301,8 @@ class App(tk.Tk):
 
     @guarded
     def install(self):
+        if not HAS_GHUB:
+            raise SystemExit("G HUB isn't available on this OS. Use 'Save as new file' instead.")
         if not same_path(self.tgt.get(), LIVE_DB):
             if not messagebox.askyesno("GMicConvert", "Install uses G HUB's own data as the base.\n"
                                        "Switch 'Target mic G HUB data' to G HUB and continue?"):
@@ -321,13 +374,18 @@ class App(tk.Tk):
 
     @guarded
     def open_ghub(self):
+        if MACOS:
+            if subprocess.run(["open", "-a", GHUB_MAC_APP]).returncode != 0:
+                raise SystemExit(f"Couldn't open the '{GHUB_MAC_APP}' app. Open G HUB from Applications.")
+            return
         if not os.path.exists(GHUB_EXE):
             raise SystemExit(f"G HUB not found at:\n{GHUB_EXE}")
         os.startfile(GHUB_EXE)
 
+    @guarded
     def open_backups(self):
         os.makedirs(BACKUP_DIR, exist_ok=True)
-        os.startfile(BACKUP_DIR)
+        open_path(BACKUP_DIR)
 
 
 LAUNCHERS = {"py.exe", "pyw.exe", "python.exe", "python3.exe"}

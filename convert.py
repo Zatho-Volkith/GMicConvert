@@ -5,7 +5,8 @@ settings.db. Supported target mics are listed in TARGETS near the bottom.
 Safety:
   * Inputs are opened read-only (sqlite immutable mode).
   * Output is always a NEW file; existing files are never overwritten.
-  * Refuses to write anywhere inside the live %LOCALAPPDATA%\\LGHUB folder.
+  * Refuses to write anywhere inside the live G HUB data folder
+    (Windows: %LOCALAPPDATA%\\LGHUB, macOS: ~/Library/Application Support/lghub).
 
 Usage:
   python convert.py --list SOURCE
@@ -64,9 +65,23 @@ def serialize(cfg):
     return json.dumps(cfg, indent=2, ensure_ascii=False).encode("utf-8")
 
 
+def ghub_data_dir(platform=None, environ=None):
+    """Where G HUB keeps settings.db on this OS, or None where G HUB doesn't exist (Linux)."""
+    platform = platform or sys.platform
+    environ = os.environ if environ is None else environ
+    if platform.startswith("win"):
+        base = environ.get("LOCALAPPDATA")
+        return os.path.join(base, "LGHUB") if base else None
+    if platform == "darwin":
+        # Not yet verified on a Mac; see instructions.md.
+        home = environ.get("HOME") or os.path.expanduser("~")
+        return os.path.join(home, "Library", "Application Support", "lghub")
+    return None
+
+
 def live_lghub_dir():
-    base = os.environ.get("LOCALAPPDATA")
-    return os.path.normcase(os.path.realpath(os.path.join(base, "LGHUB"))) if base else None
+    d = ghub_data_dir()
+    return os.path.normcase(os.path.realpath(d)) if d else None
 
 
 def check_out_path(out, inputs):
