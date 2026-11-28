@@ -81,7 +81,8 @@ class ConvertTests(unittest.TestCase):
         self.assertEqual(eq["settings"][eq["activeSettingIndex"]]["displayType"], "PARAMETRIC")
         p = {x["type"]: x["data"] for x in eq["settings"][eq["activeSettingIndex"]]["parameters"]}
         bands = sorted((f, g, q) for f, g, q in zip(p["FREQUENCIES"], p["GAINS"], p["Q_FACTORS"]) if g)
-        self.assertEqual(bands, [(120, 4, 1.2), (2500, -2.5, 2), (8000, 12.0, 0.8)])  # +15 clamped
+        # +15 dB clamped to +12; Q rounded to the mic's 1/32 steps (1.2 -> 1.1875, 0.8 -> 0.8125)
+        self.assertEqual(bands, [(120, 4, 1.1875), (2500, -2.5, 2), (8000, 12.0, 0.8125)])
         self.assertIn("APPROX", rep.text())
 
     def test_auto_gain(self):
@@ -116,6 +117,17 @@ class ConvertTests(unittest.TestCase):
         self.assertIn("hpf.frequency = 40", text)
         self.assertIn("set to 60", text)
         self.assertIn("noiseGate.threshold = -21", text)
+
+    def test_eq_q_and_gain_fit_the_mic(self):
+        eq = self.sample["blueVoice2Settings"]["settings"]["multiBandEq"]
+        eq["lowBandFilter"]["q"] = 8        # > 255/32: does not fit the mic's Q byte
+        eq["midBandFilter"]["gain"] = -2.53  # gain moves in 0.05 dB steps
+        _, lv, rep = self.convert_sample()
+        p = {x["type"]: x["data"] for x in lv["eq"]["settings"][lv["eq"]["activeSettingIndex"]]["parameters"]}
+        bands = {f: (g, q) for f, g, q in zip(p["FREQUENCIES"], p["GAINS"], p["Q_FACTORS"]) if g}
+        self.assertEqual(bands[120], (4, 255 / 32))
+        self.assertEqual(bands[2500], (-2.55, 2))
+        self.assertIn("eq.band", rep.text())
 
     def test_factory_presets_fit_limits(self):
         """The Yeti 2 limits must accept G HUB's own factory values (cross-check of the decode)."""

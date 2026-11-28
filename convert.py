@@ -32,7 +32,10 @@ FACTORY_NAME = "DEFAULT_NAME_MICROPHONE_PRESET"  # name G HUB gives each mic's r
 # Yeti 2 specifics (used by map_to_yeti2 / the "yeti2" entry in TARGETS)
 YETI2_SIG = "MICROPHONE.yeti_2"
 NAME_SUFFIX = " (Yeti 2)"
-EQ_GAIN_LIMIT = 12.0  # +12 dB observed as the G HUB slider max; -12 assumed symmetric
+EQ_GAIN_LIMIT = 12.0  # the mic stores EQ gain as (dB + 12) * 20, so -12..+12 dB in 0.05 dB steps
+EQ_GAIN_STEP = 0.05
+EQ_Q_STEP = 1 / 32    # EQ Q travels as one byte of Q * 32 ...
+EQ_Q_MAX = 255 / 32   # ... so the largest Q the mic can hold is ~7.97
 
 # Fields whose meaning/units are carried across on assumption (not confirmed
 # by probing G HUB, because the Yeti 2 UI does not expose these controls).
@@ -167,12 +170,15 @@ def map_eq(src_eq, eq, rep):
         slot = min((i for i in range(len(defaults)) if i not in used),
                    key=lambda i: abs(defaults[i] - b["frequency"]))
         used.add(slot)
-        g = max(-EQ_GAIN_LIMIT, min(EQ_GAIN_LIMIT, b["gain"]))
-        freqs[slot], gains[slot], qs[slot] = b["frequency"], g, b["q"]
-        rep.set(f"eq.PARAMETRIC.band[{slot}]", {"freq": b["frequency"], "gain": g, "q": b["q"]},
+        g = fit(b["gain"], -EQ_GAIN_LIMIT, EQ_GAIN_LIMIT, EQ_GAIN_STEP)
+        q = fit(b["q"], EQ_Q_STEP, EQ_Q_MAX, EQ_Q_STEP)
+        freqs[slot], gains[slot], qs[slot] = b["frequency"], g, q
+        rep.set(f"eq.PARAMETRIC.band[{slot}]", {"freq": b["frequency"], "gain": g, "q": q},
                 f"from {band}; Q scale {ASSUMED}")
         if g != b["gain"]:
-            rep.warn(f"eq.band[{slot}].gain", b["gain"], f"clamped to +/-{EQ_GAIN_LIMIT:g} dB")
+            rep.warn(f"eq.band[{slot}].gain", b["gain"], f"fitted to the mic's +/-{EQ_GAIN_LIMIT:g} dB range; set to {g:g}")
+        if q != b["q"]:
+            rep.warn(f"eq.band[{slot}].q", b["q"], f"fitted to the mic's Q range {EQ_Q_STEP:g}..{EQ_Q_MAX:g}; set to {q:g}")
     eq["activeSettingIndex"] = idx
 
 
@@ -271,8 +277,10 @@ YETI2_LIMITS = {
 def fit(value, lo, hi, step):
     """Clamp to [lo, hi] and round to `step`; ints stay ints."""
     v = min(hi, max(lo, value))
-    v = round(v / step) * step
-    return int(v) if float(v).is_integer() and step >= 1 else v
+    v = round(round(v / step) * step, 6)
+    if v.is_integer() and (step >= 1 or isinstance(value, int)):
+        return int(v)
+    return v
 
 
 def apply_limits(lv, limits, rep):

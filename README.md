@@ -82,7 +82,7 @@ python convert.py SOURCE.db TARGET.db OUT.db [--to yeti2] [--name "Preset name" 
 | Noise gate | Noise gate | Yeti X has one switch for compressor and gate together, so the gate follows the compressor switch |
 | Limiter (attack, release, boost) | Limiter | |
 | Noise reduction | AI noise reduction | **Approximated**: sensitivity ≤ 3 becomes LOW, anything higher becomes MEDIUM. Bias, attenuation and release are dropped |
-| 3-band EQ | Parametric EQ (10 bands) | Each band goes into the nearest Yeti 2 band. Gain is clamped to ±12 dB |
+| 3-band EQ | Parametric EQ (10 bands) | Each band goes into the nearest Yeti 2 band. Gain is fitted to ±12 dB in 0.05 dB steps; Q to 1/32 steps, max ≈7.97 (the mic stores Q in one byte) |
 | Input gain | — | The Yeti 2 stores gain per profile, not per preset, so set it by hand |
 | — | Polar pattern, auto gain | Polar pattern stays at the Yeti 2 default. Auto gain is turned off unless you pick *Keep Yeti 2 auto gain on* |
 
