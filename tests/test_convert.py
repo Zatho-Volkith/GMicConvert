@@ -1,0 +1,146 @@
+"""Tests for convert.py. Run from the repo root:  python -m unittest -v
+
+Uses a synthetic settings.db built from tests/fixtures (no real G HUB data).
+"""
+import json
+import os
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+FIX = os.path.join(ROOT, "tests", "fixtures")
+sys.path.insert(0, ROOT)
+import convert as cv  # noqa: E402
+
+
+def load(name):
+    with open(os.path.join(FIX, name), encoding="utf-8") as f:
+        return json.load(f)
+
+
+def make_db(path, cards):
+    """Create a minimal G HUB-shaped settings.db holding the given cards."""
+    cfg = {"cards": {"cards": cards}, "profiles": {"profiles": []}}
+    con = sqlite3.connect(path)
+    with con:
+        con.execute("create table data (_id INTEGER PRIMARY KEY, _date_created DATETIME, file BLOB)")
+        con.execute("create table snapshots (_id INTEGER PRIMARY KEY, _date_created DATETIME, file BLOB)")
+        con.execute("insert into data values (1, CURRENT_TIMESTAMP, ?)", (cv.serialize(cfg),))
+    con.close()
+    return cfg
+
+
+class ConvertTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.factory = load("yeti2_factory_preset.json")
+        self.sample = load("sample_yetix_preset.json")
+        self.src = os.path.join(self.tmp, "source.db")
+        self.tgt = os.path.join(self.tmp, "target.db")
+        make_db(self.src, [self.sample, json.loads(json.dumps(self.sample)) | {"id": "dupe"}])
+        make_db(self.tgt, [self.factory])
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def convert_sample(self, keep_auto_gain=False):
+        new, rep = cv.convert(self.sample, self.factory, keep_auto_gain)
+        return new, new["microphonePreset"]["logivoice"], rep
+
+    def test_envelope(self):
+        new, _, _ = self.convert_sample()
+        self.assertEqual(new["attribute"], "MICROPHONE_PRESET")
+        self.assertEqual(new["deviceSignature"], "MICROPHONE.yeti_2")
+        self.assertEqual(new["category"], "custom")
+        self.assertEqual(new["name"], "Sample Warm Voice (Yeti 2)")
+        self.assertNotIn("readOnly", new)
+        self.assertNotEqual(new["id"], self.factory["id"])
+        self.assertIn("readOnly", self.factory, "template must not be mutated")
+
+    def test_module_mapping(self):
+        _, lv, _ = self.convert_sample()
+        self.assertEqual(lv["hpf"], lv["hpf"] | {"state": "ENABLED", "frequency": 70})
+        self.assertEqual(lv["deesser"]["state"], "ENABLED")
+        self.assertEqual(lv["deesser"]["attenuation"], -18)
+        self.assertEqual(lv["deesser"]["widthQ"], 1.5)
+        self.assertEqual(lv["depopper"]["state"], "DISABLED")
+        self.assertEqual(lv["compressor"]["ratio"], 4)
+        self.assertEqual(lv["compressor"]["threshold"], -15)
+        self.assertEqual(lv["noiseGate"]["state"], "ENABLED")
+        self.assertEqual(lv["noiseGate"]["hold"], 40)
+        self.assertEqual(lv["limiter"]["boost"], 1)
+        self.assertEqual(lv["aiNr"], lv["aiNr"] | {"state": "ENABLED", "level": "MEDIUM"})
+
+    def test_eq(self):
+        _, lv, rep = self.convert_sample()
+        eq = lv["eq"]
+        self.assertEqual(eq["settings"][eq["activeSettingIndex"]]["displayType"], "PARAMETRIC")
+        p = {x["type"]: x["data"] for x in eq["settings"][eq["activeSettingIndex"]]["parameters"]}
+        bands = sorted((f, g, q) for f, g, q in zip(p["FREQUENCIES"], p["GAINS"], p["Q_FACTORS"]) if g)
+        self.assertEqual(bands, [(120, 4, 1.2), (2500, -2.5, 2), (8000, 12.0, 0.8)])  # +15 clamped
+        self.assertIn("APPROX", rep.text())
+
+    def test_auto_gain(self):
+        new, _, _ = self.convert_sample()
+        self.assertNotIn("autoGain", new["microphonePreset"])
+        new, _, _ = self.convert_sample(keep_auto_gain=True)
+        self.assertEqual(new["microphonePreset"]["autoGain"], self.factory["microphonePreset"]["autoGain"])
+
+    def test_dropped_fields_reported(self):
+        text = self.convert_sample()[2].text()
+        for field in ("compressorPostGain", "inputGain", "noiseReduction.bias"):
+            self.assertIn(field, text)
+
+    def test_dedupe(self):
+        entries = cv.dedupe(cv.load_source_cards(self.src))
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0]["dupes"], 1)
+
+    def test_json_source(self):
+        cards = cv.load_source_cards(os.path.join(FIX, "sample_yetix_preset.json"))
+        self.assertEqual([c["name"] for c in cards], ["Sample Warm Voice"])
+
+    def test_write_new_db_and_skip_existing(self):
+        cfg = cv.read_config(self.tgt)
+        results = cv.convert_into(cfg, cv.dedupe(cv.load_source_cards(self.src)))
+        added = [r[1] for r in results if r[1]]
+        out = os.path.join(self.tmp, "out.db")
+        self.assertEqual(cv.write_new_db(self.tgt, out, cfg, added), 2)
+        back = cv.read_config(out)
+        self.assertEqual(back["cards"]["cards"][0], self.factory)
+        # converting again into the output skips the existing name
+        again = cv.convert_into(back, cv.dedupe(cv.load_source_cards(self.src)))
+        self.assertIsNone(again[0][1])
+        self.assertIn("already has", again[0][3])
+
+    def test_serialize_round_trip(self):
+        con = sqlite3.connect(self.tgt)
+        raw = con.execute("select file from data where _id=1").fetchone()[0]
+        con.close()
+        self.assertEqual(cv.serialize(json.loads(raw)), raw)
+
+    def test_cli_refuses_existing_output_and_inputs(self):
+        def run(*args):
+            return subprocess.run([sys.executable, "-I", os.path.join(ROOT, "convert.py"), *args],
+                                  capture_output=True, text=True)
+        self.assertNotEqual(run(self.src, self.tgt, self.tgt).returncode, 0)
+        out = os.path.join(self.tmp, "cli.db")
+        self.assertEqual(run(self.src, self.tgt, out).returncode, 0)
+        self.assertNotEqual(run(self.src, self.tgt, out).returncode, 0)  # exists now
+
+    def test_cli_refuses_live_folder(self):
+        fake_local = os.path.join(self.tmp, "local")
+        os.makedirs(os.path.join(fake_local, "LGHUB"))
+        env = dict(os.environ, LOCALAPPDATA=fake_local)
+        r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "convert.py"), self.src, self.tgt,
+                            os.path.join(fake_local, "LGHUB", "x.db")], capture_output=True, text=True, env=env)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("live G HUB folder", r.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

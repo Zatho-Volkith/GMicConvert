@@ -1,0 +1,29 @@
+{
+  "attribute": "BLUE_VOICE_2_SETTINGS",
+  "id": "00000000-0000-4000-8000-000000000001",
+  "name": "Sample Warm Voice",
+  "blueVoice2Settings": {
+    "description": {
+      "name": "Sample Warm Voice",
+      "slotPrefix": "yetix",
+      "tag": "BV2_CUSTOM_PRESET"
+    },
+    "settings": {
+      "deEsser": {"attack": 4, "enabled": true, "frequency": 6000, "maxAttenuation": -18, "release": 200, "threshold": -30, "width": 1.5},
+      "dePopper": {"enabled": false, "frequency": 150, "maxAttenuation": -15, "release": 100, "threshold": -25, "width": 1},
+      "gatingCompressor": {"compressorAttack": 6, "compressorEnabled": true, "compressorPostGain": 3, "compressorRatio": 4,
+                           "compressorRelease": 150, "compressorThreshold": -15, "noiseGateHoldTime": 40,
+                           "noiseGateMaxAttenuation": -25, "noiseGateRelease": 180, "noiseGateThreshold": -45},
+      "hardLimiter": {"attack": 3, "boost": 1, "enabled": true, "release": 200},
+      "highPassFilter": {"enabled": true, "frequency": 70},
+      "inputGain": 0.6,
+      "multiBandEq": {
+        "enabled": true,
+        "lowBandFilter": {"frequency": 120, "gain": 4, "q": 1.2},
+        "midBandFilter": {"frequency": 2500, "gain": -2.5, "q": 2},
+        "highBandFilter": {"frequency": 8000, "gain": 15, "q": 0.8}
+      },
+      "noiseReduction": {"bias": 2, "enabled": true, "maxAttenuation": -15, "release": 200, "sensitivity": 5}
+    }
+  }
+}

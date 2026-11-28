@@ -1,0 +1,20 @@
+# Personal G HUB data - never commit (contains device serials and your whole config)
+LGHUB*/
+settings*.db
+*.db
+!tests/fixtures/*.db
+backups/
+out/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# OS / editor
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.idea/
