@@ -31,6 +31,16 @@ Want another mic? See [CONTRIBUTING.md](CONTRIBUTING.md). Adding one means writi
 
 If something looks wrong, close G HUB and click **Restore a backup...**.
 
+## Using your presets on Linux
+
+G HUB doesn't run on Linux, but **the Yeti 2 stores the active preset on the mic itself**. So you can:
+
+1. Install the converted presets on a Windows PC as described above.
+2. In G HUB, select the preset you want for your Yeti 2.
+3. Unplug the mic and plug it into your Linux machine. It keeps that preset's sound.
+
+You still need a Windows machine whenever you want to change presets. A Windows virtual machine with the mic passed through over USB might also work, but that's untested. Native Linux support would need a tool that talks to the mic directly. That's being explored, and help is welcome; see the [issue tracker](https://github.com/Zatho-Volkith/GMicConvert/issues).
+
 ## Safety
 
 - **Automatic backup.** Every install and restore first copies your current `settings.db` to `backups\settings-<date>-<time>-<reason>.db`, and checks that the copy matches the original.
