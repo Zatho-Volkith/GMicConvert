@@ -24,7 +24,7 @@ import shutil
 import sqlite3
 import sys
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable
 
 FACTORY_NAME = "DEFAULT_NAME_MICROPHONE_PRESET"  # name G HUB gives each mic's read-only factory preset
@@ -250,6 +250,48 @@ def map_to_yeti2(s, new, rep, keep_auto_gain):
     rep.set("polarPattern", mp["polarPattern"]["activePattern"], "template default (Yeti X has no equivalent)")
 
 
+# Value ranges the Yeti 2 itself reports (firmware release/1.1, read from its range
+# table over USB). Every Yeti 2 factory preset in G HUB falls inside these.
+# (min, max, step): values are clamped to the range and rounded to the step.
+WQ = 0.125  # widthQ travels as 1/8 steps (1.375 -> 11)
+YETI2_LIMITS = {
+    "hpf":        {"frequency": (60, 300, 1)},
+    "noiseGate":  {"threshold": (-70, -35, 1), "attenuation": (-50, -3, 1), "attack": (1, 200, 1),
+                   "hold": (1, 1000, 1), "release": (1, 1000, 1)},
+    "compressor": {"threshold": (-40, 0, 1), "attack": (1, 300, 1), "release": (50, 1000, 1),
+                   "ratio": (1, 20, 1)},
+    "deesser":    {"threshold": (-50, 0, 1), "frequency": (1000, 10000, 1), "widthQ": (WQ, 15, WQ),
+                   "attack": (1, 200, 1), "release": (20, 1000, 1), "attenuation": (-40, 0, 1)},
+    "depopper":   {"threshold": (-50, 0, 1), "frequency": (60, 500, 1), "widthQ": (WQ, 15, WQ),
+                   "attack": (0, 200, 1), "release": (20, 1000, 1), "attenuation": (-40, 0, 1)},
+    "limiter":    {"boost": (-12, 15, 1), "attack": (1, 10, 1), "release": (10, 500, 1)},
+}
+
+
+def fit(value, lo, hi, step):
+    """Clamp to [lo, hi] and round to `step`; ints stay ints."""
+    v = min(hi, max(lo, value))
+    v = round(v / step) * step
+    return int(v) if float(v).is_integer() and step >= 1 else v
+
+
+def apply_limits(lv, limits, rep):
+    """Clamp a preset's logivoice values to what the mic accepts, and report each change."""
+    for mod, fields in limits.items():
+        block = lv.get(mod)
+        if not isinstance(block, dict):
+            continue
+        for key, (lo, hi, step) in fields.items():
+            v = block.get(key)
+            if not isinstance(v, (int, float)) or isinstance(v, bool):
+                continue
+            nv = fit(v, lo, hi, step)
+            if nv != v:
+                block[key] = nv
+                why = "outside the mic's range" if not lo <= v <= hi else "rounded to the mic's step"
+                rep.warn(f"{mod}.{key}", v, f"{why} {lo:g}..{hi:g}; set to {nv:g}")
+
+
 # ------------------------------------------------------------- target mics
 @dataclass(frozen=True)
 class TargetMic:
@@ -260,10 +302,11 @@ class TargetMic:
     name_suffix: str       # appended to converted preset names
     mapper: Callable       # mapper(bv2_settings, new_card, report, keep_auto_gain) fills new_card in place
     factory_name: str = FACTORY_NAME  # read-only factory preset used as the template
+    limits: dict = field(default_factory=dict)  # {module: {field: (min, max, step)}} in logivoice
 
 
 TARGETS = {t.key: t for t in [
-    TargetMic("yeti2", "Yeti 2", YETI2_SIG, NAME_SUFFIX, map_to_yeti2),
+    TargetMic("yeti2", "Yeti 2", YETI2_SIG, NAME_SUFFIX, map_to_yeti2, limits=YETI2_LIMITS),
 ]}
 DEFAULT_TARGET = "yeti2"
 
@@ -283,6 +326,8 @@ def convert(card, template, keep_auto_gain=False, mic=None):
     new["category"] = "custom"
     new["deviceSignature"] = mic.device_signature
     mic.mapper(card["blueVoice2Settings"]["settings"], new, rep, keep_auto_gain)
+    if mic.limits:
+        apply_limits(new["microphonePreset"]["logivoice"], mic.limits, rep)
     return new, rep
 
 

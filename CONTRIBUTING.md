@@ -66,6 +66,8 @@ By contributing, you agree that your contribution is licensed under the project'
 
    It appears automatically in the GUI's **Convert to** list and in `convert.py --to`.
 
+3. Optional but recommended: pass `limits={module: {field: (min, max, step)}}` with the ranges the mic accepts (see `YETI2_LIMITS`). Converted values are then clamped and rounded to fit, and each change is reported. Probe the ranges by dragging each slider to its ends in G HUB.
+
 ### 3. Add tests
 
 - Put the mic's **factory preset** card in `tests/fixtures/<mic>_factory_preset.json`. Check it first: factory presets are generic, but strip anything that looks like a serial number or a personal name.

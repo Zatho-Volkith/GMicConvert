@@ -95,6 +95,37 @@ class ConvertTests(unittest.TestCase):
         for field in ("compressorPostGain", "inputGain", "noiseReduction.bias"):
             self.assertIn(field, text)
 
+    def test_in_range_values_untouched(self):
+        text = self.convert_sample()[2].text()
+        self.assertNotIn("outside the mic's range", text)
+        self.assertNotIn("rounded to the mic's step", text)
+
+    def test_out_of_range_values_clamped(self):
+        s = self.sample["blueVoice2Settings"]["settings"]
+        s["highPassFilter"]["frequency"] = 40           # Yeti 2 hpf is 60..300 Hz
+        s["gatingCompressor"]["noiseGateThreshold"] = -21  # Yeti 2 gate threshold is -70..-35 dB
+        s["deEsser"]["width"] = 1.3                     # widthQ travels in 1/8 steps
+        s["deEsser"]["frequency"] = 6000.4
+        _, lv, rep = self.convert_sample()
+        self.assertEqual(lv["hpf"]["frequency"], 60)
+        self.assertEqual(lv["noiseGate"]["threshold"], -35)
+        self.assertEqual(lv["deesser"]["widthQ"], 1.25)
+        self.assertEqual(lv["deesser"]["frequency"], 6000)
+        self.assertIsInstance(lv["deesser"]["frequency"], int)
+        text = rep.text()
+        self.assertIn("hpf.frequency = 40", text)
+        self.assertIn("set to 60", text)
+        self.assertIn("noiseGate.threshold = -21", text)
+
+    def test_factory_presets_fit_limits(self):
+        """The Yeti 2 limits must accept G HUB's own factory values (cross-check of the decode)."""
+        for mod, fields in cv.YETI2_LIMITS.items():
+            for key, (lo, hi, step) in fields.items():
+                v = self.factory["microphonePreset"]["logivoice"].get(mod, {}).get(key)
+                if v is not None:
+                    self.assertTrue(lo <= v <= hi, f"{mod}.{key}={v} outside {lo}..{hi}")
+                    self.assertEqual(cv.fit(v, lo, hi, step), v)
+
     def test_dedupe(self):
         entries = cv.dedupe(cv.load_source_cards(self.src))
         self.assertEqual(len(entries), 1)

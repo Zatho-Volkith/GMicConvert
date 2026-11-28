@@ -86,6 +86,8 @@ python convert.py SOURCE.db TARGET.db OUT.db [--to yeti2] [--name "Preset name" 
 | Input gain | — | The Yeti 2 stores gain per profile, not per preset, so set it by hand |
 | — | Polar pattern, auto gain | Polar pattern stays at the Yeti 2 default. Auto gain is turned off unless you pick *Keep Yeti 2 auto gain on* |
 
+**Range limits.** The Yeti 2 accepts a narrower range for some settings than the Yeti X does, for example a high-pass filter of 60–300 Hz and a noise-gate threshold of −70 to −35 dB. Values outside the mic's range are clamped to the nearest allowed value, and each one is listed in the report. These ranges were read from the mic itself (firmware release/1.1).
+
 ### Known limitations
 
 - The Yeti 2 screen in G HUB doesn't show advanced controls for attack, release, hold, ratio, width, limiter boost or EQ Q. Their values are copied over **assuming the same units** as the Yeti X; these show up as "assumed" in the report. They haven't been checked by ear or measured yet, so listen before you rely on them, and please report what you find.
